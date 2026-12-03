@@ -31,3 +31,28 @@ Apply it after `SETUP.sql` (fresh project) or with `db push` (migration-managed
 project). It is additive and idempotent. See
 [`../docs/ARCHITECTURE_READINESS.md`](../docs/ARCHITECTURE_READINESS.md) for the
 model, security notes, and the remaining UI wiring.
+
+## Rebuild migration chain (December 2026)
+
+The Phase 2 rebuild SQL is a second additive chain, applied in order after the
+readiness migration:
+
+| Order | File | Adds |
+|---|---|---|
+| 1 | `20261204090000_reference_profiles_and_level_requests.sql` | subjects, profile preferences, level-change requests, `has_role(uuid,text)`, level helpers |
+| 2 | `20261204090100_materials_reading_and_versions.sql` | material types/status/versioning, bookmarks, reading progress, open-level storage reads |
+| 3 | `20261204090200_examinations_free_attempts_and_question_types.sql` | free exams, attempts, question types, question links, competition rounds |
+| 4 | `20261204090300_competitions_programs_publication.sql` | program types, configurable fees, results review/publication, corrections |
+| 5 | `20261204090400_notifications_audit_and_sync.sql` | targeted notifications, campaigns, audit fields, content manifest |
+| 6 | `20261204090500_core_rpcs.sql` | all core RPCs (level requests, materials, free exams, competitions, notifications, manifest) |
+| 7 | `20261204090600_seed_configurable_settings.sql` | default fees and settings (never overwrites) |
+
+Before applying, run [`../docs/sql/00_live_schema_audit.sql`](../docs/sql/00_live_schema_audit.sql)
+and keep the output. After applying, run
+[`../docs/sql/10_post_migration_verification.sql`](../docs/sql/10_post_migration_verification.sql).
+The plan, assumptions, and rollback notes are in
+[`../docs/SQL_IMPLEMENTATION_PLAN.md`](../docs/SQL_IMPLEMENTATION_PLAN.md).
+
+`npm run test:sql` replays the chain in an in-process Postgres and runs the
+functional tests first; see [`tests/README.md`](tests/README.md).
+

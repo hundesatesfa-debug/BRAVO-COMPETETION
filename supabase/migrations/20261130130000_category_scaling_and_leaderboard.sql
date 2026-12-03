@@ -7,11 +7,14 @@ begin
     from pg_constraint
     where conrelid = 'public.academic_levels'::regclass
       and contype = 'c'
-      and pg_get_constraintdef(conoid) like '%grade_12%'
+      and pg_get_constraintdef(oid) like '%grade_12%'
   loop
     execute format('alter table public.academic_levels drop constraint %I', level_constraint);
   end loop;
 end $$;
+
+alter table public.academic_levels
+  drop constraint if exists academic_levels_id_check;
 
 alter table public.academic_levels
   add constraint academic_levels_id_check
@@ -19,17 +22,47 @@ alter table public.academic_levels
 
 update public.academic_levels set sort_order = sort_order + 100;
 
-insert into public.academic_levels (id, name, sort_order)
-values
-  ('grade_9', 'Grade 9', 1),
-  ('grade_10', 'Grade 10', 2),
-  ('grade_11', 'Grade 11', 3),
-  ('grade_12', 'Grade 12', 4),
-  ('freshman', 'University Freshman', 5)
-on conflict (id) do update
-set name = excluded.name, sort_order = excluded.sort_order;
+-- track_id is added by the later learning-tracks migration. Set it when the
+-- column already exists so replaying this file does not violate
+-- academic_levels_track_id_not_null.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'academic_levels'
+      and column_name = 'track_id'
+  ) then
+    execute $sql$
+      insert into public.academic_levels (id, name, sort_order, track_id)
+      values
+        ('grade_9', 'Grade 9', 1, 'high_school'),
+        ('grade_10', 'Grade 10', 2, 'high_school'),
+        ('grade_11', 'Grade 11', 3, 'high_school'),
+        ('grade_12', 'Grade 12', 4, 'high_school'),
+        ('freshman', 'University Freshman', 5, 'university')
+      on conflict (id) do update
+      set name = excluded.name,
+          sort_order = excluded.sort_order,
+          track_id = excluded.track_id
+    $sql$;
+  else
+    insert into public.academic_levels (id, name, sort_order)
+    values
+      ('grade_9', 'Grade 9', 1),
+      ('grade_10', 'Grade 10', 2),
+      ('grade_11', 'Grade 11', 3),
+      ('grade_12', 'Grade 12', 4),
+      ('freshman', 'University Freshman', 5)
+    on conflict (id) do update
+    set name = excluded.name, sort_order = excluded.sort_order;
+  end if;
+end
+$$;
 
-create or replace function public.has_role(p_user uuid, p_role text)
+-- Parameter names match the production definition exactly. CREATE OR REPLACE
+-- cannot rename an input parameter of an existing function, and production
+-- already has has_role(_user_id uuid, _role text).
+create or replace function public.has_role(_user_id uuid, _role text)
 returns boolean
 language sql
 stable
@@ -39,7 +72,7 @@ as $$
   select exists (
     select 1
     from public.user_roles
-    where user_id = p_user and role::text = p_role
+    where user_id = _user_id and role::text = _role
   );
 $$;
 

@@ -139,10 +139,20 @@ export async function loadAcademicOptions() {
   }
 
   return {
-    levels: levels.map((level) => ({
-      ...level,
-      track: level.track || level.track_id || trackForLevel(level.id),
-    })),
+    levels: levels.map((level) => {
+      // Production ids are bigint; the UI works in stable text codes. Keep the
+      // database id separately and expose the code as the option value.
+      const code = normalizeLevelId(level.name)
+        || normalizeLevelId(level.id)
+        || String(level.id);
+      return {
+        ...level,
+        id: code,
+        code,
+        db_id: level.id,
+        track: level.track || level.track_id || trackForLevel(code),
+      };
+    }),
     universities,
   };
 }

@@ -112,6 +112,9 @@ async function loadAccount(user) {
     : roleRows?.[0]?.role || 'student';
   const rawLevel = profile.academic_level ?? profile.academic_level_id ?? null;
   const rawStream = profile.stream ?? profile.stream_id ?? null;
+  const levelCode = normalizeLevelId(levelLookup)
+    || normalizeLevelId(profile.academic_level)
+    || normalizeLevelId(profile.academic_level_id);
   const hasVerifiedPayment = role === 'student' ? Boolean(paymentRows?.length) : true;
 
   return {
@@ -127,8 +130,8 @@ async function loadAccount(user) {
         : rawLevel === 'freshman' || rawLevel === 'University Freshman'
           ? 'University Freshman'
           : levelLookup || rawLevel,
-      academic_level_id: normalizeLevelId(profile.academic_level_id || rawLevel) || profile.academic_level_id || null,
-      academic_track: profile.academic_track || trackForLevel(profile.academic_level_id || rawLevel),
+      academic_level_id: levelCode || profile.academic_level_id || null,
+      academic_track: profile.academic_track || trackForLevel(levelCode || rawLevel),
       onboarding_completed: typeof profile.onboarding_completed === 'boolean'
         ? profile.onboarding_completed
         : undefined,

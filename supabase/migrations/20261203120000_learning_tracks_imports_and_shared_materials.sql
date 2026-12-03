@@ -24,12 +24,68 @@ on conflict (id) do update
 set name = excluded.name, sort_order = excluded.sort_order;
 
 alter table public.academic_levels
-  add column if not exists track_id text references public.academic_tracks(id);
+  add column if not exists track_id text references public.academic_tracks(id),
+  add column if not exists sort_order smallint;
+
+-- Production only has Grade 12 and Freshman. Add the missing high-school
+-- levels so Grade 9-11 can be selected. `id` is bigint in production and text
+-- in the clean schema, so only supply it for the text shape.
+do $$
+declare
+  v_id_type text;
+begin
+  select data_type into v_id_type
+  from information_schema.columns
+  where table_schema = 'public' and table_name = 'academic_levels'
+    and column_name = 'id';
+
+  if v_id_type = 'bigint' then
+    insert into public.academic_levels (name, sort_order)
+    select wanted.name, wanted.sort_order
+    from (values
+      ('Grade 9', 1::smallint),
+      ('Grade 10', 2::smallint),
+      ('Grade 11', 3::smallint),
+      ('Grade 12', 4::smallint),
+      ('University Freshman', 5::smallint)
+    ) as wanted(name, sort_order)
+    where not exists (
+      select 1 from public.academic_levels as existing
+      where public.normalize_level(existing.name) = public.normalize_level(wanted.name)
+    );
+  else
+    insert into public.academic_levels (id, name, sort_order)
+    select wanted.id, wanted.name, wanted.sort_order
+    from (values
+      ('grade_9', 'Grade 9', 1::smallint),
+      ('grade_10', 'Grade 10', 2::smallint),
+      ('grade_11', 'Grade 11', 3::smallint),
+      ('grade_12', 'Grade 12', 4::smallint),
+      ('freshman', 'University Freshman', 5::smallint)
+    ) as wanted(id, name, sort_order)
+    where not exists (
+      select 1 from public.academic_levels as existing
+      where public.normalize_level(existing.name) = public.normalize_level(wanted.name)
+    );
+  end if;
+end
+$$;
+
+-- Backfill ordering for rows that predate sort_order.
+update public.academic_levels
+set sort_order = case public.normalize_level(name)
+  when 'grade_9' then 1
+  when 'grade_10' then 2
+  when 'grade_11' then 3
+  when 'grade_12' then 4
+  when 'freshman' then 5
+  else 100
+end
+where sort_order is null;
 
 update public.academic_levels
 set track_id = case
-  when lower(id) like 'grade%' then 'high_school'
-  when lower(id) like '%freshman%' then 'university'
+  when public.normalize_level(name) like 'grade%' then 'high_school'
   else 'university'
 end
 where track_id is null;
@@ -66,12 +122,28 @@ begin
     alter table public.profiles
       add column academic_track text references public.academic_tracks(id);
 
-    update public.profiles
-    set academic_track = case
-      when lower(academic_level) like 'grade%' then 'high_school'
-      else 'university'
-    end
-    where academic_track is null;
+    -- Derive the track from whichever classification column exists:
+    -- production keeps academic_level_id, the clean schema keeps
+    -- academic_level. The helper resolves both.
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'profiles'
+        and column_name = 'academic_level_id'
+    ) then
+      update public.profiles
+      set academic_track = case
+        when public.level_code_for_user(profiles.id) like 'grade%' then 'high_school'
+        else 'university'
+      end
+      where academic_track is null;
+    else
+      update public.profiles
+      set academic_track = case
+        when lower(academic_level) like 'grade%' then 'high_school'
+        else 'university'
+      end
+      where academic_track is null;
+    end if;
   end if;
 
   if not exists (
@@ -87,28 +159,62 @@ begin
 end
 $$;
 
--- Keep the derived track in sync with the academic level, whichever path wrote
--- it (registration trigger, onboarding page, or admin edit).
+-- Keep the derived track in sync with the academic level, whichever column the
+-- schema uses. to_jsonb() lets one function read either representation.
 create or replace function public.set_profile_academic_track()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
+declare
+  v_raw text := to_jsonb(new) ->> 'academic_level_id';
+  v_level text;
 begin
-  new.academic_track := case
-    when new.academic_level is null then new.academic_track
-    when lower(new.academic_level) like 'grade%' then 'high_school'
-    when lower(new.academic_level) like '%freshman%' then 'university'
-    else 'university'
-  end;
+  if v_raw is not null and exists (
+    select 1 from public.academic_levels where id::text = v_raw
+  ) then
+    select public.normalize_level(name) into v_level
+    from public.academic_levels where id::text = v_raw;
+  else
+    v_level := public.normalize_level(
+      coalesce(to_jsonb(new) ->> 'academic_level', v_raw)
+    );
+  end if;
+
+  if v_level is not null then
+    new.academic_track := case
+      when v_level like 'grade%' then 'high_school'
+      else 'university'
+    end;
+  end if;
+
   return new;
 end;
 $$;
 
-drop trigger if exists profiles_set_academic_track on public.profiles;
-create trigger profiles_set_academic_track
-before insert or update of academic_level on public.profiles
-for each row execute function public.set_profile_academic_track();
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles'
+      and column_name = 'academic_level_id'
+  ) then
+    execute 'drop trigger if exists profiles_set_academic_track on public.profiles';
+    execute 'create trigger profiles_set_academic_track
+      before insert or update of academic_level_id on public.profiles
+      for each row execute function public.set_profile_academic_track()';
+  elsif exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles'
+      and column_name = 'academic_level'
+  ) then
+    execute 'drop trigger if exists profiles_set_academic_track on public.profiles';
+    execute 'create trigger profiles_set_academic_track
+      before insert or update of academic_level on public.profiles
+      for each row execute function public.set_profile_academic_track()';
+  end if;
+end
+$$;
 
 -- ============================================================
 -- 3) Competitions are online-only
@@ -149,7 +255,8 @@ create table if not exists public.offline_examinations (
   title text not null check (char_length(trim(title)) between 1 and 160),
   description text check (description is null or char_length(description) <= 2000),
   academic_track text references public.academic_tracks(id),
-  academic_level text references public.academic_levels(id),
+  academic_level text
+    check (academic_level is null or public.normalize_level(academic_level) = academic_level),
   university_id uuid,
   duration_seconds integer not null default 0 check (duration_seconds between 0 and 86400),
   question_count integer not null default 0 check (question_count between 0 and 500),
@@ -226,7 +333,8 @@ create table if not exists public.student_materials (
   mime_type text not null check (char_length(trim(mime_type)) between 1 and 160),
   size_bytes bigint not null check (size_bytes between 1 and 52428800),
   academic_track text references public.academic_tracks(id),
-  academic_level text references public.academic_levels(id),
+  academic_level text
+    check (academic_level is null or public.normalize_level(academic_level) = academic_level),
   university_id uuid,
   visibility text not null default 'shared' check (visibility in ('private', 'shared')),
   active boolean not null default true,

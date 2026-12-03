@@ -94,30 +94,48 @@ export async function completeOnboarding(account, { levelId, university = null }
     return { level, track, persisted: false, offline: true };
   }
 
-  const { error } = await supabase
-    .from('profiles')
-    .update(patch)
-    .eq('id', userId);
+  // Production stores academic_level_id as bigint while the clean schema uses
+  // a text code. The RPC resolves the code server-side and only writes columns
+  // that exist, so the browser never has to know which shape it is talking to.
+  const { data, error } = await supabase.rpc('set_my_academic_level', {
+    p_level: level,
+    p_university: patch.university || null,
+  });
 
   if (!error) {
-    return { level, track, persisted: true, offline: false };
+    return { level, track, persisted: true, offline: false, data };
   }
 
-  // 42703 = undefined_column. Fall back to the pre-migration contract so a
-  // deployment that has not run the migration still saves the grade.
-  if (error.code === '42703') {
+  // PGRST202 / 42883: the rebuild migration has not been applied yet. Keep the
+  // old table contract for a clean, pre-migration deployment.
+  if (error.code === 'PGRST202' || error.code === '42883') {
     const { error: fallbackError } = await supabase
       .from('profiles')
-      .update({ academic_level: level, academic_level_id: level })
+      .update(patch)
       .eq('id', userId);
 
-    return {
-      level,
-      track,
-      persisted: !fallbackError,
-      offline: Boolean(fallbackError),
-      error: fallbackError || null,
-    };
+    if (!fallbackError) {
+      return { level, track, persisted: true, offline: false };
+    }
+
+    // 42703 = undefined_column. Fall back to the pre-migration contract so a
+    // deployment that has not run the migration still saves the grade.
+    if (fallbackError.code === '42703') {
+      const { error: legacyError } = await supabase
+        .from('profiles')
+        .update({ academic_level: level, academic_level_id: level })
+        .eq('id', userId);
+
+      return {
+        level,
+        track,
+        persisted: !legacyError,
+        offline: Boolean(legacyError),
+        error: legacyError || null,
+      };
+    }
+
+    return { level, track, persisted: false, offline: true, error: fallbackError };
   }
 
   return { level, track, persisted: false, offline: true, error };
