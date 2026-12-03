@@ -4,7 +4,8 @@ import {
   Pencil, Presentation, RefreshCw, RotateCcw, Search, Trash2, Upload,
   Wifi, WifiOff, X,
 } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import CategorySelector from '../components/CategorySelector.jsx';
 import StudyDocumentViewer from '../components/StudyDocumentViewer.jsx';
 import { useStudySession } from '../hooks/useStudySession.js';
 import { useOnlineStatus } from '../hooks/useOnlineStatus.js';
@@ -71,9 +72,12 @@ function getCourseMaterialDownloadError(error) {
 export default function StudyRoomPage() {
   const { account } = useAuth();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const userId = account?.user.id;
   const isOnline = useOnlineStatus();
   const isLibraryOnly = location.pathname === '/materials';
+  const selectedLevel = searchParams.get('level') || '';
+  const selectedUniversity = searchParams.get('university') || '';
   const fileInputRef = useRef(null);
   const [documents, setDocuments] = useState([]);
   const [courseMaterials, setCourseMaterials] = useState([]);
@@ -116,6 +120,15 @@ export default function StudyRoomPage() {
       return matchesSearch && matchesType;
     });
   }, [documents, search, typeFilter]);
+  const visibleCourseMaterials = useMemo(() => courseMaterials.filter((material) => {
+    const course = material.courses || {};
+    const matchesLevel = !selectedLevel || !course.academic_level || course.academic_level === selectedLevel;
+    const matchesUniversity = selectedLevel !== 'freshman'
+      || !selectedUniversity
+      || !course.university_id
+      || course.universities?.name === selectedUniversity;
+    return matchesLevel && matchesUniversity;
+  }), [courseMaterials, selectedLevel, selectedUniversity]);
   const offlineCourseCopies = useMemo(() => (
     new Map(documents
       .filter((document) => document.source_type === 'course' && document.source_material_id)
@@ -203,7 +216,7 @@ export default function StudyRoomPage() {
     async function loadCourseMaterials() {
       if (!isOnline || !userId || !supabase) { setCourseMaterials([]); setCourseMaterialsError(''); return; }
       const { data, error: loadError } = await supabase.from('academic_materials')
-        .select('id, title, description, object_path, mime_type, size_bytes, courses(code, title)')
+        .select('id, title, description, object_path, mime_type, size_bytes, courses(code, title, academic_level, university_id, universities(name))')
         .eq('active', true).order('created_at', { ascending: false }).limit(200);
       if (!active) return;
       setCourseMaterials(data || []);
@@ -391,6 +404,17 @@ export default function StudyRoomPage() {
     }
   }
 
+  function updateCategory(nextLevel, nextUniversity) {
+    const next = new URLSearchParams(searchParams);
+    if (nextLevel) next.set('level', nextLevel);
+    else next.delete('level');
+
+    if (nextLevel === 'freshman' && nextUniversity) next.set('university', nextUniversity);
+    else next.delete('university');
+
+    setSearchParams(next, { replace: true });
+  }
+
   return (
     <section className="study-page">
       <header className="study-page-heading">
@@ -408,6 +432,15 @@ export default function StudyRoomPage() {
           {isOnline ? 'Online' : 'Offline ready'}
         </div>
       </header>
+
+      {isLibraryOnly && <CategorySelector
+        level={selectedLevel}
+        university={selectedUniversity}
+        onLevelChange={(nextLevel) => updateCategory(nextLevel, nextLevel === 'freshman' ? selectedUniversity : '')}
+        onUniversityChange={(nextUniversity) => updateCategory(selectedLevel, nextUniversity)}
+        title="Choose your resource category"
+        description="Any learner can open any resource. Grade 9–12 and university libraries are all available here."
+      />}
 
       <div className="study-info-banner">
         <HardDrive size={18} />
@@ -480,10 +513,10 @@ export default function StudyRoomPage() {
       <div className="official-library-heading">
           <div className="study-library-heading">
             <div><div className="eyebrow">OFFICIAL COURSE LIBRARY</div><h3>Course materials</h3></div>
-            {!isOnline && <span className="section-note">Connect to browse downloads</span>}
+            <span className="section-note">{selectedLevel ? `${visibleCourseMaterials.length} of ${courseMaterials.length} files` : `${courseMaterials.length} files`}</span>
           </div>
           {courseMaterialsError && <div className="study-message study-message-error" role="status">{courseMaterialsError}</div>}
-          {isOnline && (courseMaterials.length ? <div className="study-material-grid official-material-grid">{courseMaterials.map((material) => {
+          {isOnline && (visibleCourseMaterials.length ? <div className="study-material-grid official-material-grid">{visibleCourseMaterials.map((material) => {
             const extension = materialExtensions[material.mime_type];
             const Icon = extension === 'pdf' ? FileText : extension ? Presentation : Download;
             return <article className="study-material-card official-material-card" key={material.id}>
@@ -506,7 +539,7 @@ export default function StudyRoomPage() {
                 )}
               </div>
             </article>;
-          })}</div> : <div className="study-empty-state official-library-empty"><span className="study-empty-icon"><BookOpen size={20} /></span><p>Official course files from your academic level and stream will appear here.</p></div>)}
+          })}</div> : <div className="study-empty-state official-library-empty"><span className="study-empty-icon"><BookOpen size={20} /></span><p>No official files match {selectedLevel || 'this library'} yet. Uploaded by your course administrator.</p></div>)}
         </div>
         <div className="study-library-heading">
         <div>

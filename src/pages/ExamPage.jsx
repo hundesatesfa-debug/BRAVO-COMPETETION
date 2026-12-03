@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,8 +7,13 @@ import {
   Clock3,
   Play,
   Send,
+  Sparkles,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import CategorySelector from '../components/CategorySelector.jsx';
 import { Notice } from '../components/UI.jsx';
+import { RadialGauge, SectionHeading } from '../components/DesignSystem.jsx';
+import { loadExamPercentile } from '../lib/analytics.js';
 import { supabase } from '../lib/supabase.js';
 
 function formatDate(value) {
@@ -32,6 +37,7 @@ function countdown(value, now) {
 }
 
 export default function ExamPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [exams, setExams] = useState([]);
   const [activeExam, setActiveExam] = useState(null);
   const [session, setSession] = useState(null);
@@ -43,8 +49,20 @@ export default function ExamPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [percentile, setPercentile] = useState(null);
 
   const autoSubmitted = useRef('');
+  const selectedLevel = searchParams.get('level') || '';
+  const selectedUniversity = searchParams.get('university') || '';
+
+  const visibleExams = useMemo(() => exams.filter((exam) => {
+    const matchesLevel = !selectedLevel || !exam.academic_level || exam.academic_level === selectedLevel;
+    const matchesUniversity = selectedLevel !== 'freshman'
+      || !selectedUniversity
+      || !exam.university_name
+      || exam.university_name === selectedUniversity;
+    return matchesLevel && matchesUniversity;
+  }), [exams, selectedLevel, selectedUniversity]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,6 +96,7 @@ export default function ExamPage() {
     setBusy(true);
     setError('');
     setNotice('');
+    setPercentile(null);
 
     try {
       let sessionId = exam.session_id;
@@ -213,6 +232,24 @@ export default function ExamPage() {
   }, [session, busy, load]);
 
   useEffect(() => {
+    const complete =
+      session?.status === 'submitted' || session?.status === 'expired';
+
+    if (!complete) {
+      setPercentile(null);
+      return undefined;
+    }
+
+    let mounted = true;
+
+    loadExamPercentile(session.session_id, session.score).then((result) => {
+      if (mounted) setPercentile(result);
+    });
+
+    return () => { mounted = false; };
+  }, [session?.session_id, session?.status, session?.score]);
+
+  useEffect(() => {
     if (!session || session.status !== 'in_progress') {
       return undefined;
     }
@@ -255,6 +292,17 @@ export default function ExamPage() {
 
   const focusMode = Boolean(activeExam && session);
 
+  function updateCategory(nextLevel, nextUniversity) {
+    const next = new URLSearchParams(searchParams);
+    if (nextLevel) next.set('level', nextLevel);
+    else next.delete('level');
+
+    if (nextLevel === 'freshman' && nextUniversity) next.set('university', nextUniversity);
+    else next.delete('university');
+
+    setSearchParams(next, { replace: true });
+  }
+
   return (
     <section
       className={`operational-page ${focusMode ? 'exam-focus-mode' : ''}`}
@@ -269,6 +317,17 @@ export default function ExamPage() {
         </div>
       )}
 
+      {!focusMode && (
+        <CategorySelector
+          level={selectedLevel}
+          university={selectedUniversity}
+          onLevelChange={(nextLevel) => updateCategory(nextLevel, nextLevel === 'freshman' ? selectedUniversity : '')}
+          onUniversityChange={(nextUniversity) => updateCategory(selectedLevel, nextUniversity)}
+          title="Choose your examination category"
+          description="Any learner can open any published examination. Select a grade, or freshman and a university."
+        />
+      )}
+
       {error && <Notice>{error}</Notice>}
 
       {notice && finished && (
@@ -278,22 +337,53 @@ export default function ExamPage() {
       {activeExam && session ? (
         <article className="exam-panel exam-focus-shell">
           {finished ? (
-            <div className="exam-result-card">
+            <div className="exam-result-card ds-page">
               <CheckCircle2 size={30} />
 
-              <div>
-                <span>
-                  {session.status === 'expired' ? 'Time ended' : 'Submitted'}
-                </span>
+              <SectionHeading
+                eyebrow="EXAMINATION RESULTS"
+                title={session.status === 'expired' ? 'Time ended' : 'Session submitted'}
+                description="Your score is finalized by the server. Review the breakdown below."
+              />
 
-                <strong>
-                  {Number(session.score || 0).toFixed(2)}%
-                </strong>
+              <div className="ds-percentile-card">
+                <span><Sparkles size={18} /></span>
+                <div>
+                  <strong>
+                    {percentile
+                      ? `You scored better than ${percentile.value}% of learners`
+                      : 'Comparing your result with the cohort…'}
+                  </strong>
+                  <small>
+                    {percentile
+                      ? percentile.estimated
+                        ? 'Estimated from your score until cohort results are available.'
+                        : `Based on ${percentile.cohortSize ?? 'cohort'} submitted attempts.`
+                      : 'This takes a moment after submission.'}
+                  </small>
+                </div>
+              </div>
 
-                <small>
-                  {session.correct_count ?? 0} correct out of{' '}
-                  {session.total_questions}
-                </small>
+              <div className="ds-gauge-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+                <RadialGauge
+                  label="Overall score"
+                  value={Number(session.score || 0).toFixed(2)}
+                  caption="Percentage achieved"
+                  color="#2563eb"
+                />
+                <RadialGauge
+                  label="Correct answers"
+                  value={session.correct_count ?? 0}
+                  max={session.total_questions}
+                  caption={`Out of ${session.total_questions} questions`}
+                  color="#f59e0b"
+                />
+              </div>
+
+              <div className="ds-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+                <article className="ds-kpi"><span className="ds-kpi-label">Questions</span><strong className="ds-kpi-value">{session.total_questions}</strong></article>
+                <article className="ds-kpi"><span className="ds-kpi-label">Correct</span><strong className="ds-kpi-value">{session.correct_count ?? 0}</strong></article>
+                <article className="ds-kpi"><span className="ds-kpi-label">Status</span><strong className="ds-kpi-value">{session.status === 'expired' ? 'Expired' : 'Scored'}</strong></article>
               </div>
 
               <button
@@ -303,6 +393,7 @@ export default function ExamPage() {
                   setSession(null);
                   setNotice('');
                   setError('');
+                  setPercentile(null);
                   load();
                 }}
               >
@@ -430,18 +521,18 @@ export default function ExamPage() {
           <span className="loading-inline" />
           Loading your examination schedule…
         </div>
-      ) : exams.length === 0 ? (
+      ) : visibleExams.length === 0 ? (
         <div className="competition-empty">
           <Clock3 size={22} />
           <h3>No examinations available</h3>
           <p>
-            There are currently no published examinations open for your
-            academic level and stream.
+            No published examinations match {selectedLevel || 'this category'}
+            {selectedUniversity ? ` at ${selectedUniversity}` : ''} yet.
           </p>
         </div>
       ) : (
         <div className="operational-list">
-          {exams.map((exam) => {
+          {visibleExams.map((exam) => {
             const canStart = !exam.session_id;
             const canResume =
               exam.session_id && exam.session_status === 'in_progress';

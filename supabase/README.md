@@ -21,3 +21,13 @@ Never put a service-role key in a `VITE_` variable or browser code. Public role 
 CLI v3 database commands target the local stack by default. Use `--remote` when you intend to reach the hosted project, and review its confirmation before applying migrations.
 
 `SETUP.sql` is an idempotent SQL Editor setup for the BRAVO schema. It preserves rows, creates missing app tables, adds the student profile fields, repairs missing profile and student-role rows for existing Auth users, refreshes policies and triggers, disables unpaid student registration writes, and creates the Phase 2 study and Bravo tables. Study documents are stored in browser IndexedDB, not Supabase Storage. The session sync and wallet RPCs require the `public` schema to be available in the project's Data API settings as well as the grants in SQL. Running setup in the SQL Editor does not populate Supabase CLI migration history. Do not run `db push` against a database with an empty or mismatched migration history until that history has been reconciled; otherwise the CLI may try to recreate existing tables.
+
+## Architecture readiness migration (December 2026)
+
+The academic tracks, one-time onboarding, offline examination imports, shared
+student materials, and online-only competition rule are defined in
+[`migrations/20261203120000_learning_tracks_imports_and_shared_materials.sql`](migrations/20261203120000_learning_tracks_imports_and_shared_materials.sql).
+Apply it after `SETUP.sql` (fresh project) or with `db push` (migration-managed
+project). It is additive and idempotent. See
+[`../docs/ARCHITECTURE_READINESS.md`](../docs/ARCHITECTURE_READINESS.md) for the
+model, security notes, and the remaining UI wiring.

@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { hasSupabaseConfig, supabase } from '../lib/supabase.js';
+import { normalizeLevelId, trackForLevel } from '../lib/academic.js';
 
 const AuthContext = createContext(null);
 const OFFLINE_PROFILE_PREFIX = 'bravo-offline-profile:';
@@ -21,6 +22,8 @@ function cacheOfflineProfile(account) {
         id: account.user.id,
         full_name: account.profile.full_name,
         academic_level: account.profile.academic_level,
+        academic_track: account.profile.academic_track,
+        onboarding_completed: account.profile.onboarding_completed,
         stream: account.profile.stream,
         school_name: account.profile.school_name,
         account_status: account.profile.account_status || 'active',
@@ -124,6 +127,11 @@ async function loadAccount(user) {
         : rawLevel === 'freshman' || rawLevel === 'University Freshman'
           ? 'University Freshman'
           : levelLookup || rawLevel,
+      academic_level_id: normalizeLevelId(profile.academic_level_id || rawLevel) || profile.academic_level_id || null,
+      academic_track: profile.academic_track || trackForLevel(profile.academic_level_id || rawLevel),
+      onboarding_completed: typeof profile.onboarding_completed === 'boolean'
+        ? profile.onboarding_completed
+        : undefined,
       stream: rawStream === 'natural_science' || rawStream === 'Natural Science'
         ? 'Natural Science'
         : rawStream === 'social_science' || rawStream === 'Social Science'

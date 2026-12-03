@@ -118,10 +118,11 @@ export default function AdminAcademics() {
   const [courses, setCourses] = useState([]);
   const [academicLevels, setAcademicLevels] = useState([]);
   const [streams, setStreams] = useState([]);
+  const [universities, setUniversities] = useState([]);
   const [topics, setTopics] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [materials, setMaterials] = useState([]);
-  const [courseForm, setCourseForm] = useState({ code: '', title: '', academic_level: '', stream: '' });
+  const [courseForm, setCourseForm] = useState({ code: '', title: '', academic_level: '', stream: '', university_id: '' });
   const [topicForm, setTopicForm] = useState({ title: '', week_number: '' });
   const [materialForm, setMaterialForm] = useState({ course_id: '', title: '', description: '', file: null });
   const [question, setQuestion] = useState(blankQuestion);
@@ -149,17 +150,18 @@ export default function AdminAcademics() {
 
   const loadCatalog = useCallback(async () => {
     setCatalogLoading(true); setError('');
-    const [courseResult, levelResult, streamResult, topicResult, materialResult] = await Promise.all([
+    const [courseResult, levelResult, streamResult, universityResult, topicResult, materialResult] = await Promise.all([
       supabase.from('courses').select('*').order('title'),
       supabase.from('academic_levels').select('id, name').order('id'),
       supabase.from('streams').select('id, name').order('id'),
+      supabase.from('universities').select('id, name').eq('active', true).order('name'),
       supabase.from('academic_topics').select('*').order('week_number').order('title'),
       supabase.from('academic_materials').select('*').order('created_at', { ascending: false }).limit(300),
     ]);
-    const firstError = courseResult.error || levelResult.error || streamResult.error || topicResult.error || materialResult.error;
+    const firstError = courseResult.error || levelResult.error || streamResult.error || universityResult.error || topicResult.error || materialResult.error;
     if (firstError) setError(firstError.message);
     setCourses(courseResult.data || []); setTopics(topicResult.data || []); setMaterials(materialResult.data || []);
-    setAcademicLevels(levelResult.data || []); setStreams(streamResult.data || []);
+    setAcademicLevels(levelResult.data || []); setStreams(streamResult.data || []); setUniversities(universityResult.data || []);
     setCatalogLoading(false);
   }, []);
 
@@ -211,8 +213,9 @@ export default function AdminAcademics() {
     const { error: saveError } = await supabase.from('courses').insert({
       ...courseForm,
       code,
-      academic_level: courseForm.academic_level ? Number(courseForm.academic_level) : null,
-      stream: courseForm.stream ? Number(courseForm.stream) : null,
+      academic_level: courseForm.academic_level || null,
+      stream: courseForm.stream || null,
+      university_id: courseForm.academic_level === 'freshman' ? courseForm.university_id || null : null,
       created_by: account.user.id,
     });
     if (saveError) {
@@ -221,7 +224,7 @@ export default function AdminAcademics() {
           ? `Course code "${code}" already exists. Select that course or use a different code.`
           : saveError.message
       );
-    } else { setCourseForm({ code: '', title: '', academic_level: '', stream: '' }); setSuccess('Course added.'); await load(); }
+    } else { setCourseForm({ code: '', title: '', academic_level: '', stream: '', university_id: '' }); setSuccess('Course added.'); await load(); }
     setBusy('');
   }
 
@@ -418,6 +421,7 @@ export default function AdminAcademics() {
         <label className="field-label">Course name<input className="competition-input" value={courseForm.title} required maxLength={120} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })} /></label>
         <label className="field-label">Academic level<select className="competition-input" value={courseForm.academic_level} onChange={(event) => setCourseForm({ ...courseForm, academic_level: event.target.value })}><option value="">All levels</option>{academicLevels.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}</select></label>
         <label className="field-label">Stream<select className="competition-input" value={courseForm.stream} onChange={(event) => setCourseForm({ ...courseForm, stream: event.target.value })}><option value="">All streams</option>{streams.map((stream) => <option key={stream.id} value={stream.id}>{stream.name}</option>)}</select></label>
+        {courseForm.academic_level === 'freshman' && <label className="field-label">University<select className="competition-input" value={courseForm.university_id} onChange={(event) => setCourseForm({ ...courseForm, university_id: event.target.value })}><option value="">All universities</option>{universities.map((university) => <option key={university.id} value={university.id}>{university.name}</option>)}</select></label>}
         <button className="button button-primary" disabled={busy === 'course'}><Plus size={15} /> Add course</button>
       </form>
       <form className="admin-panel admin-form" onSubmit={saveTopic}><div className="admin-panel-title"><div><div className="eyebrow">TOPIC GROUPING</div><h2>Add a topic</h2></div></div>
@@ -435,7 +439,7 @@ export default function AdminAcademics() {
         <label className="field-label">Title<input className="competition-input" required minLength={2} maxLength={120} value={materialForm.title} onChange={(event) => setMaterialForm({ ...materialForm, title: event.target.value })} /></label>
         <label className="field-label">Description (optional)<textarea className="competition-input" rows="2" maxLength={1000} value={materialForm.description} onChange={(event) => setMaterialForm({ ...materialForm, description: event.target.value })} /></label>
         <label className="field-label">PDF or presentation<input className="competition-input" required type="file" accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={(event) => setMaterialForm({ ...materialForm, file: event.target.files?.[0] || null })} /></label>
-        <p className="field-hint">Files are private. Students see active materials assigned to their academic level and stream. Maximum size: 50 MB.</p>
+        <p className="field-hint">Files are private. Learners can browse active materials from any grade or university. Maximum size: 50 MB.</p>
         <button className="button button-primary" disabled={busy === 'material' || !courses.length}><Upload size={15} /> {busy === 'material' ? 'Uploading…' : 'Publish material'}</button>
       </form>
       <div className="admin-panel"><div className="admin-panel-title"><div><div className="eyebrow">{materials.length} FILES</div><h2>Published materials</h2></div></div>

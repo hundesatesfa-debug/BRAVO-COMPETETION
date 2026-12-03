@@ -17,7 +17,7 @@ end
 $$;
 
 create table if not exists public.academic_levels (
-  id text primary key check (id in ('grade_12', 'freshman')),
+  id text primary key check (id in ('grade_9', 'grade_10', 'grade_11', 'grade_12', 'freshman')),
   name text not null unique,
   sort_order smallint not null unique check (sort_order > 0)
 );
@@ -29,7 +29,7 @@ create table if not exists public.streams (
 );
 
 insert into public.academic_levels (id, name, sort_order)
-values ('grade_12', 'Grade 12', 1), ('freshman', 'University Freshman', 2)
+values ('grade_9', 'Grade 9', 1), ('grade_10', 'Grade 10', 2), ('grade_11', 'Grade 11', 3), ('grade_12', 'Grade 12', 4), ('freshman', 'University Freshman', 5)
 on conflict (id) do update
 set name = excluded.name, sort_order = excluded.sort_order;
 
@@ -196,17 +196,20 @@ begin
   if char_length(requested_name) not between 1 and 100 then
     raise exception 'Please enter a valid full name.';
   end if;
-  if requested_level not in ('grade_12', 'freshman') then
+  if requested_level not in ('grade_9', 'grade_10', 'grade_11', 'grade_12', 'freshman') then
     raise exception 'Please select a valid academic level.';
   end if;
   if requested_stream is not null and requested_stream not in ('natural_science', 'social_science') then
     raise exception 'Please select a valid academic stream.';
   end if;
-  if requested_level = 'grade_12' and (requested_school is null or char_length(requested_school) not between 2 and 150) then
+  if requested_level in ('grade_9', 'grade_10', 'grade_11', 'grade_12') and (requested_school is null or char_length(requested_school) not between 2 and 150) then
     raise exception 'Please enter a valid school name.';
   end if;
   if requested_level = 'freshman' then
     requested_school := null;
+    if requested_university is null or char_length(requested_university) not between 2 and 150 then
+      raise exception 'Please select the university you want resources for.';
+    end if;
   end if;
   if requested_university is not null and char_length(requested_university) not between 2 and 150 then
     raise exception 'Please enter a valid university name.';

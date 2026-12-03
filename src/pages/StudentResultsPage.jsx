@@ -19,10 +19,24 @@ export default function StudentResultsPage({ mode = 'leaderboard' }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  async function loadFeed() {
+    const feed = await supabase.rpc('get_competition_feed');
+    if (!feed.error && normalizeCompetitionFeed(feed.data).length) return feed;
+
+    const fallback = await supabase
+      .from('competitions')
+      .select('*')
+      .not('status', 'in', '(draft,cancelled)')
+      .order('starts_at', { ascending: false })
+      .limit(100);
+
+    return { data: fallback.data || [], error: fallback.error };
+  }
+
   const load = useCallback(async () => {
     setLoading(true); setError('');
     if (mode === 'leaderboard') {
-      const { data, error: feedError } = await supabase.rpc('get_competition_feed');
+      const { data, error: feedError } = await loadFeed();
       if (feedError) setError(feedError.message);
       const rows = normalizeCompetitionFeed(data).filter((row) => ['completed', 'archived'].includes(row.status));
       setCompetitions(rows);
@@ -35,7 +49,7 @@ export default function StudentResultsPage({ mode = 'leaderboard' }) {
       if (resultData.error || payoutData.error) setError(resultData.error?.message || payoutData.error?.message || 'Results could not be loaded.');
       setResults(resultData.data || []);
       setPayouts(payoutData.data || []);
-      const feed = await supabase.rpc('get_competition_feed');
+      const feed = await loadFeed();
       if (feed.error) setError(feed.error.message);
       setCompetitions(normalizeCompetitionFeed(feed.data));
     }

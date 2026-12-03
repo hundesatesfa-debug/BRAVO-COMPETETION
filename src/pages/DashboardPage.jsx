@@ -1,29 +1,36 @@
 
 import { lazy, Suspense, useState } from 'react';
 import {
-  Bell, BookOpen, CalendarDays, ChevronDown, Command, CreditCard, GraduationCap, Layers, LibraryBig,
+  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronDown, Command, CreditCard, GraduationCap, Layers, LibraryBig,
   LogOut, Mail, Phone, ShieldCheck, Trophy, UserRound, WalletCards
 } from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Brand, Notice } from '../components/UI.jsx';
+import { AppMobileTabBar } from '../components/DesignSystem.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { ACADEMIC_LEVELS, isSchoolLevel } from '../lib/academic.js';
 import { supabase } from '../lib/supabase.js';
 import BravoWalletPage from './BravoWalletPage.jsx';
 import StudentOverview from './StudentOverview.jsx';
 import CompetitionPage from './CompetitionPage.jsx';
 import ExamPage from './ExamPage.jsx';
 import StudentResultsPage from './StudentResultsPage.jsx';
+import StudentAnalyticsPage from './StudentAnalyticsPage.jsx';
+import StudentHubPage from './StudentHubPage.jsx';
+import LeaderboardPage from './LeaderboardPage.jsx';
 import NotificationsPage from './NotificationsPage.jsx';
 
 const StudyRoomPage = lazy(() => import('./StudyRoomPage.jsx'));
 
 const workspaceLinks = [
   { to: '/dashboard', label: 'Overview', icon: Command, end: true },
+  { to: '/hub', label: 'Workspace', icon: GraduationCap },
   { to: '/study-room', label: 'Study Room', icon: BookOpen },
   { to: '/materials', label: 'My Materials', icon: LibraryBig },
   { to: '/bravos', label: 'Bravo Wallet', icon: WalletCards },
   { to: '/competitions', label: 'Competitions', icon: Trophy },
   { to: '/exams', label: 'Examinations', icon: CalendarDays },
+  { to: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined },
   { to: '/leaderboard', label: 'Leaderboard', icon: GraduationCap },
   { to: '/rewards', label: 'Rewards', icon: CreditCard },
   { to: '/notifications', label: 'Notifications', icon: Bell },
@@ -34,6 +41,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const isOverview = location.pathname === '/dashboard';
+  const isHub = location.pathname === '/hub';
   const activeTitle = workspaceLinks.find((item) => item.to === location.pathname)?.label || 'Overview';
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -92,6 +100,9 @@ export default function DashboardPage() {
     setError('');
     setSuccess('');
   }
+
+  const profileLevel = account?.profile?.academic_level || account?.profile?.academic_level_id || '';
+  const profileLevelName = ACADEMIC_LEVELS.find((level) => level.id === profileLevel)?.name || profileLevel;
 
   return (
     <div className="app-shell">
@@ -194,11 +205,11 @@ export default function DashboardPage() {
               </div>
 
               <div>
-                <div className="profile-kicker">{account?.profile.academic_level === 'Grade 12' ? 'YOUR SCHOOL' : 'YOUR ACADEMIC LEVEL'}</div>
+                <div className="profile-kicker">{isSchoolLevel(profileLevel) ? 'YOUR SCHOOL' : 'YOUR ACADEMIC LEVEL'}</div>
                 <h2>
-                  {account?.profile.academic_level === 'Grade 12'
+                  {isSchoolLevel(profileLevel)
                     ? account?.profile.school_name || 'School profile pending'
-                    : account?.profile.academic_level || 'Academic profile pending'}
+                    : profileLevelName || 'Academic profile pending'}
                 </h2>
                 <p>
                   {account?.profile.stream || 'Stream not set'}
@@ -255,10 +266,10 @@ export default function DashboardPage() {
                   <span className="profile-detail-label">
                     <GraduationCap size={14} /> Academic level
                   </span>
-                  <strong>{account?.profile.academic_level || 'Not set'}</strong>
+                  <strong>{profileLevelName || 'Not set'}</strong>
                 </div>
 
-                {account?.profile.academic_level === 'Grade 12' && <div className="profile-detail">
+                {isSchoolLevel(profileLevel) && <div className="profile-detail">
                   <span className="profile-detail-label"><BookOpen size={14} /> School</span>
                   <strong>{account?.profile.school_name || 'Not set'}</strong>
                 </div>}
@@ -310,12 +321,14 @@ export default function DashboardPage() {
             </section>
           )}
 
+          {(isOverview || isHub) && <StudentHubPage />}
           {isOverview && account?.role === 'student' && <StudentOverview userId={account.user.id} />}
           {(location.pathname === '/study-room' || location.pathname === '/materials') && <Suspense fallback={<div className="study-empty-state"><span className="loading-inline" /> Loading your study workspace…</div>}><StudyRoomPage /></Suspense>}
           {location.pathname === '/bravos' && <BravoWalletPage />}
           {location.pathname === '/competitions' && <CompetitionPage />}
           {location.pathname === '/exams' && <ExamPage />}
-          {location.pathname === '/leaderboard' && <StudentResultsPage mode="leaderboard" />}
+          {location.pathname === '/analytics' && <StudentAnalyticsPage />}
+          {location.pathname === '/leaderboard' && <LeaderboardPage />}
           {location.pathname === '/rewards' && <StudentResultsPage mode="rewards" />}
           {location.pathname === '/notifications' && <NotificationsPage />}
 
@@ -324,6 +337,7 @@ export default function DashboardPage() {
             <span>Study with purpose. Compete with clarity.</span>
             <span className="footer-version">BRAVO / 01.01</span>
           </footer>
+          <AppMobileTabBar />
         </div>
       </main>
     </div>

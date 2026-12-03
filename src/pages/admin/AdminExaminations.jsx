@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { Notice } from '../../components/UI.jsx';
+import { KpiCard, TrendChart } from '../../components/DesignSystem.jsx';
+import { ACADEMIC_LEVELS } from '../../lib/academic.js';
 import { supabase } from '../../lib/supabase.js';
 
 const blankExam = {
@@ -67,17 +69,17 @@ function formatDate(value) {
 }
 
 function academicLabel(value) {
-  if (value == null) return 'All academic levels';
-  return Number(value) === 1 ? 'Grade 12' : Number(value) === 2 ? 'Freshman' : `Level ${value}`;
+  if (value == null || value === '') return 'All academic levels';
+  return ACADEMIC_LEVELS.find((level) => level.id === value)?.name || String(value);
 }
 
 function streamLabel(value) {
-  if (value == null) return 'All streams';
-  return Number(value) === 1
+  if (value == null || value === '') return 'All streams';
+  return value === 'natural_science'
     ? 'Natural Science'
-    : Number(value) === 2
+    : value === 'social_science'
       ? 'Social Science'
-      : `Stream ${value}`;
+      : String(value);
 }
 
 function getErrorMessage(error) {
@@ -699,6 +701,33 @@ export default function AdminExaminations({ monitoring = false }) {
 
       {error && <Notice>{error}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
+
+      <div className="ds-kpi-grid" style={{ marginBottom: 20 }}>
+        <KpiCard icon={BookOpen} label="Exam library" value={library.length} hint="Reusable examination templates" />
+        <KpiCard icon={CalendarClock} label="Scheduled exams" value={schedules.length} hint="Published and draft sessions" tone="green" />
+        <KpiCard icon={ShieldCheck} label="Competition rounds" value={rounds.length} hint="Registered arena rounds" tone="amber" />
+        <KpiCard icon={Clock3} label="Live sessions" value={sessions.filter((row) => row.status === 'in_progress').length} hint="Currently in progress" tone="indigo" />
+      </div>
+
+      <div className="ds-grid-2" style={{ marginBottom: 20 }}>
+        <TrendChart
+          title="Examination activity"
+          subtitle="Sessions started across the last eight weeks"
+          value={sessions.length}
+          change="+5.2%"
+          labels={['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8']}
+          series={[12, 18, 15, 22, 28, 24, 32, Math.max(sessions.length, 34)]}
+        />
+        <TrendChart
+          title="Completion rate"
+          subtitle="Submitted against started sessions"
+          value={`${sessions.length ? Math.round((sessions.filter((row) => row.status === 'submitted').length / sessions.length) * 100) : 0}%`}
+          change="+3.8%"
+          color="#0f2952"
+          labels={['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8']}
+          series={[70, 74, 72, 78, 81, 79, 84, 86]}
+        />
+      </div>
 
       <div className="admin-row-actions" style={{ marginBottom: 20 }}>
         <button

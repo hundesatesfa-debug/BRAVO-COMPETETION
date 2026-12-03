@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import { Notice } from '../../components/UI.jsx';
+import { ACADEMIC_LEVELS } from '../../lib/academic.js';
 import { supabase } from '../../lib/supabase.js';
 
 const emptyForm = { name: '', code: '' };
@@ -317,6 +318,48 @@ export default function AdminUniversities() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="ds-grid-2">
+        <article className="ds-card">
+          <div className="ds-card-header">
+            <div>
+              <h2 className="ds-card-title">Academic levels</h2>
+              <p className="ds-card-subtitle">Levels available across the platform.</p>
+            </div>
+            <span className="status-pill status-active">{ACADEMIC_LEVELS.length} levels</span>
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th>Level</th><th>Eligibility</th><th>Status</th></tr></thead>
+              <tbody>
+                {ACADEMIC_LEVELS.map((level) => <tr key={level.id}><td><strong>{level.name}</strong></td><td>{level.id === 'freshman' ? 'First-year university students' : 'Secondary school students'}</td><td><span className="status-pill status-active">Active</span></td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article className="ds-card">
+          <div className="ds-card-header">
+            <div>
+              <h2 className="ds-card-title">Academic streams</h2>
+              <p className="ds-card-subtitle">Streams grouped by academic level.</p>
+            </div>
+            <span className="status-pill status-active">5 streams</span>
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th>Stream</th><th>Level</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Natural Science</strong></td><td>Grade 9–12 / University</td><td><span className="status-pill status-active">Active</span></td></tr>
+                <tr><td><strong>Social Science</strong></td><td>Grade 9–12 / University</td><td><span className="status-pill status-active">Active</span></td></tr>
+                <tr><td><strong>Engineering</strong></td><td>Freshman / University</td><td><span className="status-pill status-active">Active</span></td></tr>
+                <tr><td><strong>Business</strong></td><td>Freshman / University</td><td><span className="status-pill status-active">Active</span></td></tr>
+                <tr><td><strong>Health Science</strong></td><td>Freshman / University</td><td><span className="status-pill status-active">Active</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
       </div>
     </section>
   );

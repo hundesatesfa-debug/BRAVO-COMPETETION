@@ -2,14 +2,18 @@ import { useState } from 'react';
 import {
   Activity, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardCheck,
   CreditCard, FileCheck2, GraduationCap, LayoutDashboard, LogOut, Medal,
-  Settings2, ShieldCheck, UsersRound, WalletCards,
+  Settings2, ShieldCheck, UserRound, UsersRound, WalletCards,
 } from 'lucide-react';
 import { Navigate, NavLink, useNavigate, useParams } from 'react-router-dom';
 import { Brand, Notice } from '../components/UI.jsx';
+import { AppMobileTabBar } from '../components/DesignSystem.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import AdminOverview from './admin/AdminOverview.jsx';
 import AdminCompetitions from './admin/AdminCompetitions.jsx';
 import AdminStudents from './admin/AdminStudents.jsx';
+import AdminStudentDetails from './admin/AdminStudentDetails.jsx';
+import AdminUniversities from './admin/AdminUniversities.jsx';
+import AdminAnalyticsPage from './admin/AdminAnalyticsPage.jsx';
 import AdminPayments from './admin/AdminPayments.jsx';
 import AdminAcademics from './admin/AdminAcademics.jsx';
 import AdminExaminations from './admin/AdminExaminations.jsx';
@@ -23,6 +27,8 @@ import AdminAudit from './admin/AdminAudit.jsx';
 const navigation = [
   { to: 'overview', label: 'Overview', icon: LayoutDashboard },
   { to: 'students', label: 'Students', icon: UsersRound },
+  { to: 'student-details', label: 'Student details', icon: UserRound },
+  { to: 'universities', label: 'Universities & streams', icon: GraduationCap },
   { to: 'competitions', label: 'Competitions', icon: TrophyIcon },
   { to: 'payments', label: 'Payment review', icon: CreditCard },
   { to: 'refunds', label: 'Refunds', icon: FileCheck2 },
@@ -30,6 +36,7 @@ const navigation = [
   { to: 'examinations', label: 'Exam scheduling', icon: CalendarDays },
   { to: 'monitoring', label: 'Exam monitoring', icon: Activity },
   { to: 'results', label: 'Results & rankings', icon: Medal },
+  { to: 'analytics', label: 'Performance analytics', icon: ChartNoAxesCombined },
   { to: 'payouts', label: 'Payouts', icon: WalletCards },
   { to: 'reports', label: 'Financial reports', icon: ChartNoAxesCombined },
   { to: 'weekly-operations', label: 'Sunday Operations', icon: ClipboardCheck },
@@ -43,6 +50,8 @@ function TrophyIcon(props) { return <GraduationCap {...props} />; }
 const pages = {
   overview: AdminOverview,
   students: AdminStudents,
+  'student-details': AdminStudentDetails,
+  universities: AdminUniversities,
   competitions: AdminCompetitions,
   payments: AdminPayments,
   refunds: AdminPayments,
@@ -50,6 +59,7 @@ const pages = {
   examinations: AdminExaminations,
   monitoring: AdminExaminations,
   results: AdminResults,
+  analytics: AdminAnalyticsPage,
   payouts: AdminResults,
   reports: AdminReports,
   'weekly-operations': AdminWeeklyOperations,
@@ -87,6 +97,7 @@ export default function AdminPage() {
       <header className="dashboard-topbar"><div className="breadcrumb"><span>BRAVO Academy</span><span className="crumb-slash">/</span><strong>{title}</strong></div><div className="topbar-right"><span className="account-role"><span className="role-dot" />Administrator</span><span className="admin-name-chip">{account?.profile?.full_name || 'Administrator'}</span></div></header>
       <div className="dashboard-content admin-content">{error && <Notice>{error}</Notice>}<Section {...(section === 'refunds' ? { refunds: true } : {})} {...(section === 'payouts' ? { payoutsOnly: true } : {})} {...(section === 'monitoring' ? { monitoring: true } : {})} />
         <footer className="dashboard-footer"><Brand compact /><span>BRAVO Academy · administrator console</span></footer>
+        <AppMobileTabBar />
       </div>
     </main>
   </div>;

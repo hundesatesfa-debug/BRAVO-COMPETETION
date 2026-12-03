@@ -1,13 +1,14 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, CreditCard, Eye, EyeOff,
+  ArrowLeft, ArrowRight, Building2, CreditCard, Eye, EyeOff,
   GraduationCap, LockKeyhole, Mail, Phone, ShieldCheck,
   UserRound, Layers
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Brand, Notice, SupabaseSetupNotice } from '../components/UI.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { isSchoolLevel, loadAcademicOptions } from '../lib/academic.js';
 import { supabase } from '../lib/supabase.js';
 
 function normalizeEthiopianMobilePhone(value) {
@@ -33,10 +34,14 @@ export default function AuthPage({ mode }) {
     password: '',
     cbeAccountNumber: '',
     schoolName: '',
+    universityName: '',
     academicLevelId: '',
     streamId: '',
     verificationCode: '',
   });
+
+  const [levels, setLevels] = useState([]);
+  const [universities, setUniversities] = useState([]);
 
   const [authMethod, setAuthMethod] = useState(location.state?.method || 'email');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,6 +49,19 @@ export default function AuthPage({ mode }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+
+    loadAcademicOptions().then((options) => {
+      if (mounted) {
+        setLevels(options.levels);
+        setUniversities(options.universities);
+      }
+    });
+
+    return () => { mounted = false; };
+  }, []);
 
   function update(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -122,28 +140,33 @@ export default function AuthPage({ mode }) {
       }
 
       if (isRegister) {
-        const academicLevel = form.academicLevelId === '1' ? 'grade_12' : 'freshman';
-        const stream = form.streamId === '1' ? 'natural_science' : 'social_science';
+        const academicLevel = form.academicLevelId;
+        const stream = form.streamId;
         const schoolName = form.schoolName.trim();
+        const universityName = form.universityName.trim();
         const cbeAccountNumber = form.cbeAccountNumber.trim();
 
         if (!form.fullName.trim()) {
           throw new Error('Enter your full name.');
         }
 
-        if (!form.academicLevelId) {
+        if (!academicLevel) {
           throw new Error('Select your academic level.');
         }
 
-        if (academicLevel === 'grade_12' && (schoolName.length < 2 || schoolName.length > 150)) {
+        if (isSchoolLevel(academicLevel) && (schoolName.length < 2 || schoolName.length > 150)) {
           throw new Error('Enter your school name (2 to 150 characters).');
+        }
+
+        if (academicLevel === 'freshman' && !universityName) {
+          throw new Error('Select the university you want resources for.');
         }
 
         if (!/^\d{13}$/.test(cbeAccountNumber)) {
           throw new Error('Enter your 13-digit CBE account number.');
         }
 
-        if (!form.streamId) {
+        if (!stream) {
           throw new Error('Select your stream.');
         }
 
@@ -160,10 +183,11 @@ export default function AuthPage({ mode }) {
               phone: authMethod === 'phone' ? contact : null,
               academic_level: academicLevel,
               stream,
-              school_name: academicLevel === 'grade_12' ? schoolName : null,
+              school_name: isSchoolLevel(academicLevel) ? schoolName : null,
+              university: academicLevel === 'freshman' ? universityName : null,
               cbe_account_number: cbeAccountNumber,
-              academic_level_id: Number(form.academicLevelId),
-              stream_id: Number(form.streamId),
+              academic_level_id: academicLevel,
+              stream_id: stream,
             },
             ...(authMethod === 'email'
               ? { emailRedirectTo: `${window.location.origin}/welcome` }
@@ -345,17 +369,17 @@ export default function AuthPage({ mode }) {
                       value={form.academicLevelId}
                       onChange={(event) => {
                         update('academicLevelId', event.target.value);
-                        if (event.target.value !== '1') update('schoolName', '');
+                        update('schoolName', '');
+                        update('universityName', '');
                       }}
                     >
                       <option value="">Select academic level</option>
-                      <option value="1">Grade 12</option>
-                      <option value="2">Freshman</option>
+                      {levels.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
                     </select>
                   </div>
                 </label>
 
-                {form.academicLevelId === '1' && (
+                {isSchoolLevel(form.academicLevelId) && (
                   <label className="field-label">
                     School name
                     <div className="input-wrap">
@@ -373,6 +397,23 @@ export default function AuthPage({ mode }) {
                   </label>
                 )}
 
+                {form.academicLevelId === 'freshman' && (
+                  <label className="field-label">
+                    University
+                    <div className="input-wrap">
+                      <Building2 size={17} />
+                      <select
+                        required
+                        value={form.universityName}
+                        onChange={(event) => update('universityName', event.target.value)}
+                      >
+                        <option value="">Select your university</option>
+                        {universities.map((name) => <option key={name} value={name}>{name}</option>)}
+                      </select>
+                    </div>
+                  </label>
+                )}
+
                 <label className="field-label">
                   Stream
                   <div className="input-wrap">
@@ -383,8 +424,8 @@ export default function AuthPage({ mode }) {
                       onChange={(event) => update('streamId', event.target.value)}
                     >
                       <option value="">Select stream</option>
-                      <option value="1">Natural</option>
-                      <option value="2">Social</option>
+                      <option value="natural_science">Natural Science</option>
+                      <option value="social_science">Social Science</option>
                     </select>
                   </div>
                 </label>

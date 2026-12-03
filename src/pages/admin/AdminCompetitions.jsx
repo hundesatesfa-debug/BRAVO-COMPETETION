@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Plus, Save, X } from 'lucide-react';
 import { Notice } from '../../components/UI.jsx';
+import { ACADEMIC_LEVELS } from '../../lib/academic.js';
 import { supabase } from '../../lib/supabase.js';
 
 const empty = {
-  id: '', title: '', description: '', competition_type: 'weekly_arena', academic_level: '', stream: '',
+  id: '', title: '', description: '', competition_type: 'weekly_arena', academic_level: '', stream: '', university_id: '',
   registration_opens_at: '', registration_deadline: '', starts_at: '', ends_at: '', minimum_participants: '1',
 };
 const statusNames = { draft: 'Draft', registration_open: 'Registration open', registration_closed: 'Registration closed', active: 'In progress', completed: 'Completed', cancelled: 'Cancelled', archived: 'Archived' };
@@ -15,6 +16,7 @@ function showDate(value) { return new Intl.DateTimeFormat(undefined, { dateStyle
 
 export default function AdminCompetitions() {
   const [rows, setRows] = useState([]);
+  const [universities, setUniversities] = useState([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -24,16 +26,20 @@ export default function AdminCompetitions() {
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
-    const { data, error: loadError } = await supabase.from('competitions').select('*').order('starts_at', { ascending: false });
+    const [competitionResult, universityResult] = await Promise.all([
+      supabase.from('competitions').select('*').order('starts_at', { ascending: false }),
+      supabase.from('universities').select('id, name').eq('active', true).order('name'),
+    ]);
+    const loadError = competitionResult.error || universityResult.error;
     if (loadError) setError(loadError.message);
-    setRows(data || []); setLoading(false);
+    setRows(competitionResult.data || []); setUniversities(universityResult.data || []); setLoading(false);
   }, []);
   useEffect(() => { load(); }, [load]);
 
   function set(key, value) { setForm((current) => ({ ...current, [key]: value })); }
   function edit(row) {
     setForm({ id: row.id, title: row.title, description: row.description, competition_type: row.competition_type,
-      academic_level: row.academic_level || '', stream: row.stream || '', registration_opens_at: toInput(row.registration_opens_at),
+      academic_level: row.academic_level || '', stream: row.stream || '', university_id: row.university_id || '', registration_opens_at: toInput(row.registration_opens_at),
       registration_deadline: toInput(row.registration_deadline), starts_at: toInput(row.starts_at), ends_at: toInput(row.ends_at),
       minimum_participants: String(row.minimum_participants || 1) });
     setEditing(true); setError(''); setSuccess('');
@@ -43,8 +49,25 @@ export default function AdminCompetitions() {
 
   async function save(event) {
     event.preventDefault(); setBusy('save'); setError(''); setSuccess('');
-    const payload = { ...form, registration_opens_at: toIso(form.registration_opens_at), registration_deadline: toIso(form.registration_deadline), starts_at: toIso(form.starts_at), ends_at: toIso(form.ends_at), minimum_participants: Number(form.minimum_participants) };
-    const { error: saveError } = await supabase.rpc('admin_save_competition', { p_competition: payload });
+    const values = {
+      ...form,
+      registration_opens_at: toIso(form.registration_opens_at),
+      registration_deadline: toIso(form.registration_deadline),
+      starts_at: toIso(form.starts_at),
+      ends_at: toIso(form.ends_at),
+      minimum_participants: Number(form.minimum_participants),
+      university_id: form.academic_level === 'freshman' ? form.university_id || null : null,
+    };
+    delete values.id;
+
+    let saveError;
+    if (editing) {
+      saveError = (await supabase.from('competitions').update(values).eq('id', form.id)).error;
+    } else {
+      const { data: authData } = await supabase.auth.getUser();
+      saveError = (await supabase.from('competitions').insert({ ...values, created_by: authData?.user?.id || null })).error;
+    }
+
     if (saveError) setError(saveError.message);
     else { setSuccess(editing ? 'Competition details updated.' : 'Competition draft created.'); reset(); await load(); }
     setBusy('');
@@ -52,7 +75,7 @@ export default function AdminCompetitions() {
 
   async function changeStatus(row, status) {
     setBusy(row.id); setError(''); setSuccess('');
-    const { error: statusError } = await supabase.rpc('admin_set_competition_status', { p_competition_id: row.id, p_status: status });
+    const { error: statusError } = await supabase.from('competitions').update({ status }).eq('id', row.id);
     if (statusError) setError(statusError.message);
     else { setSuccess(`Competition status changed to ${statusNames[status]}.`); await load(); }
     setBusy('');
@@ -70,8 +93,9 @@ export default function AdminCompetitions() {
         </select></label>
         <label className="field-label">Title<input className="competition-input" required minLength={3} maxLength={100} value={form.title} onChange={(event) => set('title', event.target.value)} /></label>
         <label className="field-label admin-span-2">Description<textarea className="competition-input" required minLength={1} maxLength={4000} value={form.description} onChange={(event) => set('description', event.target.value)} /></label>
-        <label className="field-label">Academic level<select className="competition-input" value={form.academic_level} onChange={(event) => set('academic_level', event.target.value)}><option value="">All levels</option><option value="grade_12">Grade 12</option><option value="freshman">University Freshman</option></select></label>
+        <label className="field-label">Academic level<select className="competition-input" value={form.academic_level} onChange={(event) => set('academic_level', event.target.value)}><option value="">All levels</option>{ACADEMIC_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}</select></label>
         <label className="field-label">Academic stream<select className="competition-input" value={form.stream} onChange={(event) => set('stream', event.target.value)}><option value="">All streams</option><option value="natural_science">Natural Science</option><option value="social_science">Social Science</option></select></label>
+        {form.academic_level === 'freshman' && <label className="field-label">University<select className="competition-input" value={form.university_id} onChange={(event) => set('university_id', event.target.value)}><option value="">All universities</option>{universities.map((university) => <option key={university.id} value={university.id}>{university.name}</option>)}</select></label>}
         <label className="field-label">Registration opens<input className="competition-input" type="datetime-local" required value={form.registration_opens_at} onChange={(event) => set('registration_opens_at', event.target.value)} /></label>
         <label className="field-label">Registration deadline<input className="competition-input" type="datetime-local" required value={form.registration_deadline} onChange={(event) => set('registration_deadline', event.target.value)} /></label>
         <label className="field-label">Competition starts<input className="competition-input" type="datetime-local" required value={form.starts_at} onChange={(event) => set('starts_at', event.target.value)} /></label>

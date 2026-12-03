@@ -7,4 +7,4 @@ dist/
 .agents/
 .aider-desk/
 skills-lock.json
-.
+.API_ENDPOINTS.md

@@ -62,6 +62,7 @@ export default function LandingPage() {
         <a href="#competitions" onClick={() => setMenuOpen(false)}>Competitions</a>
         <a href="#bravos" onClick={() => setMenuOpen(false)}>Bravos</a>
         <a href="#about" onClick={() => setMenuOpen(false)}>About</a>
+        <Link to="/showcase" onClick={() => setMenuOpen(false)}>UI preview</Link>
       </nav>
       <div className="header-actions">
         {account ? <>

@@ -68,6 +68,18 @@ export default function AdminWeeklyOperations() {
   return <section className="admin-section">
     <div className="dashboard-section-heading"><div><div className="eyebrow">WEEKLY CYCLE</div><h1>Sunday Operations</h1></div><ClipboardCheck size={20} /></div>
     {error && <Notice>{error}</Notice>}{success && <Notice tone="success">{success}</Notice>}
+    <div className="admin-panel">
+      <div className="admin-panel-title"><div><div className="eyebrow">WEEKLY SUMMARY</div><h2>Sunday operations</h2></div><span className="status-pill status-active">{operations.length} cycles</span></div>
+      {operations.length === 0 ? <p className="empty-copy">No weekly cycle has been opened yet.</p> : <div className="admin-table-wrap"><table className="admin-table">
+        <thead><tr><th>Arena</th><th>Opened</th><th>Workflow</th><th>Status</th></tr></thead>
+        <tbody>{operations.map((row) => <tr key={row.id}>
+          <td><strong>{competitions.find((comp) => comp.id === row.competition_id)?.title || 'Weekly Arena'}</strong></td>
+          <td>{row.created_at ? new Date(row.created_at).toLocaleDateString() : '—'}</td>
+          <td>{row.id === selectedOperation ? 'Selected below' : 'Select from history'}</td>
+          <td><span className={`status-pill status-${row.status}`}>{row.status}</span></td>
+        </tr>)}</tbody>
+      </table></div>}
+    </div>
     <div className="admin-panel"><div className="admin-panel-title"><div><div className="eyebrow">OPEN WORKFLOW</div><h2>Start from a completed Weekly Arena</h2></div></div>
       <div className="admin-inline-controls"><select className="competition-input" value={selectedComp} onChange={(event) => setSelectedComp(event.target.value)}><option value="">Choose completed arena</option>{competitions.filter((row) => ['completed', 'archived'].includes(row.status)).map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}</select><button className="button button-primary" onClick={startOperation} disabled={!selectedComp || busy === 'start'}><Play size={15} /> {busy === 'start' ? 'Opening…' : 'Open weekly workflow'}</button></div>
       {operations.length > 1 && <label className="field-label operation-select">Workflow history<select className="competition-input" value={selectedOperation} onChange={(event) => setSelectedOperation(event.target.value)}>{operations.map((row) => <option value={row.id} key={row.id}>{competitions.find((comp) => comp.id === row.competition_id)?.title || 'Weekly Arena'} · {row.status}</option>)}</select></label>}

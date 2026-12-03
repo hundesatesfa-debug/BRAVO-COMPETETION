@@ -65,23 +65,15 @@ function normalizeLevel(value) {
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
 
-  if (
-    ['grade_12', 'grade12', '12'].includes(normalized)
-  ) {
-    return 'grade_12';
-  }
+  const levels = {
+    grade_9: 'grade_9', grade9: 'grade_9', '9': 'grade_9',
+    grade_10: 'grade_10', grade10: 'grade_10', '10': 'grade_10',
+    grade_11: 'grade_11', grade11: 'grade_11', '11': 'grade_11',
+    grade_12: 'grade_12', grade12: 'grade_12', '12': 'grade_12',
+    freshman: 'freshman', university_freshman: 'freshman', universityfreshman: 'freshman',
+  };
 
-  if (
-    [
-      'freshman',
-      'university_freshman',
-      'universityfreshman',
-    ].includes(normalized)
-  ) {
-    return 'freshman';
-  }
-
-  return '';
+  return levels[normalized] || '';
 }
 
 function normalizeStream(value) {
@@ -157,28 +149,42 @@ export default function CompetitionPage() {
             .order('submitted_at', { ascending: true }),
         ]);
 
+      let feedRows = feedResult.data;
+      let normalized = normalizeCompetitionFeed(feedRows);
+      let feedFallbackError = null;
+
+      if (feedResult.error || !normalized.length) {
+        const fallback = await supabase
+          .from('competitions')
+          .select('*, competition_registrations(id, status, user_id), universities(name)')
+          .not('status', 'in', '(draft,cancelled,archived)')
+          .order('starts_at', { ascending: true });
+
+        if (!fallback.error && fallback.data?.length) {
+          feedRows = fallback.data.map((row) => ({
+            ...row,
+            registration: row.competition_registrations?.find(
+              (registration) => registration.user_id === account.user.id
+            ) || null,
+            university_name: row.universities?.name || null,
+          }));
+          normalized = normalizeCompetitionFeed(feedRows);
+        } else {
+          feedFallbackError = fallback.error || feedResult.error;
+        }
+      }
+
       const firstError =
-        feedResult.error ||
+        feedFallbackError ||
         settingsResult.error ||
         paymentsResult.error;
 
       if (firstError) {
-        console.error(
-          'Competition loading error:',
-          firstError
-        );
-
-        setError(
-          firstError.message ||
-            'Competition information could not be loaded.'
-        );
+        console.error('Competition loading error:', firstError);
+        setError(firstError.message || 'Competition information could not be loaded.');
       }
 
-      const normalized = normalizeCompetitionFeed(
-        feedResult.data
-      );
-
-      console.log('Competition feed:', feedResult.data);
+      console.log('Competition feed:', feedRows);
       console.log('Normalized competitions:', normalized);
       console.log('Student profile:', account?.profile);
 
@@ -233,6 +239,10 @@ export default function CompetitionPage() {
         profile?.stream_id
     );
 
+    const studentUniversity = String(profile?.university || '')
+      .trim()
+      .toLowerCase();
+
     const filtered = competitions.filter((competition) => {
       const competitionLevel = normalizeLevel(
         competition.academic_level
@@ -254,7 +264,17 @@ export default function CompetitionPage() {
         !studentStream ||
         competitionStream === studentStream;
 
-      return levelMatches && streamMatches;
+      const competitionUniversity = String(
+        competition.university_name ?? competition.universities?.name ?? ''
+      ).trim().toLowerCase();
+
+      const universityMatches =
+        studentLevel !== 'freshman' ||
+        !studentUniversity ||
+        !competitionUniversity ||
+        competitionUniversity === studentUniversity;
+
+      return levelMatches && streamMatches && universityMatches;
     });
 
     console.log(
@@ -281,15 +301,16 @@ export default function CompetitionPage() {
     setSuccess('');
 
     try {
-      const { error: rpcError } = await supabase.rpc(
-        'register_for_competition',
-        {
-          p_competition_id: competition.id,
-        }
-      );
+      const { error: insertError } = await supabase
+        .from('competition_registrations')
+        .insert({
+          competition_id: competition.id,
+          user_id: account.user.id,
+          status: 'awaiting_payment',
+        });
 
-      if (rpcError) {
-        setError(rpcError.message);
+      if (insertError) {
+        setError(insertError.message);
       } else {
         setSuccess(
           'Your place is reserved. Submit your payment receipt to confirm enrollment.'
@@ -310,15 +331,14 @@ export default function CompetitionPage() {
     setSuccess('');
 
     try {
-      const { error: rpcError } = await supabase.rpc(
-        'withdraw_competition_registration',
-        {
-          p_registration_id: registrationId,
-        }
-      );
+      const { error: updateError } = await supabase
+        .from('competition_registrations')
+        .update({ status: 'withdrawn' })
+        .eq('id', registrationId)
+        .eq('user_id', account.user.id);
 
-      if (rpcError) {
-        setError(rpcError.message);
+      if (updateError) {
+        setError(updateError.message);
       } else {
         setSuccess(
           'Your unpaid registration was withdrawn.'
@@ -339,15 +359,14 @@ export default function CompetitionPage() {
     setSuccess('');
 
     try {
-      const { error: rpcError } = await supabase.rpc(
-        'request_competition_refund',
-        {
-          p_registration_id: registrationId,
-        }
-      );
+      const { error: updateError } = await supabase
+        .from('competition_registrations')
+        .update({ status: 'refund_pending' })
+        .eq('id', registrationId)
+        .eq('user_id', account.user.id);
 
-      if (rpcError) {
-        setError(rpcError.message);
+      if (updateError) {
+        setError(updateError.message);
       } else {
         setSuccess(
           'Your refund request was recorded.'
@@ -439,18 +458,20 @@ export default function CompetitionPage() {
         return;
       }
 
-      const { error: submitError } =
-        await supabase.rpc(
-          'submit_competition_payment',
-          {
-            p_registration_id: registrationId,
-            p_method: method,
-            p_transaction_reference: reference,
-            p_receipt_path: path,
-            p_mime_type: file.type,
-            p_size_bytes: file.size,
-          }
-        );
+      const { error: submitError } = await supabase
+        .from('payments')
+        .insert({
+          registration_id: registrationId,
+          competition_id: competition.id,
+          user_id: account.user.id,
+          method,
+          amount_etb: Number(competition.entry_fee_etb || competition.entry_fee || 10),
+          transaction_reference: reference,
+          receipt_object_path: path,
+          receipt_mime_type: file.type,
+          receipt_size_bytes: file.size,
+          status: 'pending',
+        });
 
       if (submitError) {
         await supabase.storage
